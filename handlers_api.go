@@ -411,3 +411,21 @@ func (s *AppServer) likeNotificationHandler(c *gin.Context) {
 
 	respondSuccess(c, map[string]any{"data": result}, "操作成功")
 }
+
+func (s *AppServer) followUserHandler(c *gin.Context) {
+	var req FollowUserRequest
+	err := c.ShouldBindJSON(&req)
+	if err == nil {
+		err = req.validate()
+	}
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_REQUEST", "请求参数错误", err.Error())
+		return
+	}
+	result, err := s.xiaohongshuService.FollowUser(c.Request.Context(), req)
+	if err != nil {
+		respondError(c, http.StatusInternalServerError, "FOLLOW_FAILED", "关注用户失败", err.Error())
+		return
+	}
+	respondSuccess(c, result, "关注状态已确认")
+}

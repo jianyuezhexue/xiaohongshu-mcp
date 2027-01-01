@@ -1,6 +1,7 @@
 package xiaohongshu
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -53,17 +54,25 @@ func classifyBlockedURL(rawURL string) error {
 // 未命中、或读不到地址都返回 nil——判定只是附加信息，取不到时不应反过来
 // 影响主流程。
 func CheckPageBlocked(page *rod.Page) error {
+	rawURL, err := mainFrameURL(page)
+	if err != nil {
+		logrus.Debugf("读取主框架地址失败，跳过风控页判定: %v", err)
+		return nil
+	}
+	return classifyBlockedURL(rawURL)
+}
+
+func mainFrameURL(page *rod.Page) (string, error) {
 	// 用 CDP 的 Page.getFrameTree 读主框架地址：纯协议调用、不注入 JS，
 	// 且受 page 自身的超时与取消约束——这一点是选用它而不是 page.Info() 的原因：
 	// page.Info() 走 browser session，不受 page.Timeout 约束，页面被取消后
 	// 仍会再发一次 CDP 调用，无法给它设上限。
 	frameTree, err := (proto.PageGetFrameTree{}).Call(page.Timeout(3 * time.Second))
 	if err != nil {
-		logrus.Debugf("读取主框架地址失败，跳过风控页判定: %v", err)
-		return nil
+		return "", err
 	}
 	if frameTree == nil || frameTree.FrameTree == nil || frameTree.FrameTree.Frame == nil {
-		return nil
+		return "", fmt.Errorf("主框架不存在")
 	}
-	return classifyBlockedURL(frameTree.FrameTree.Frame.URL)
+	return frameTree.FrameTree.Frame.URL, nil
 }

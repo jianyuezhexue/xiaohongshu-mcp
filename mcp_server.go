@@ -139,12 +139,15 @@ type ReplyNotificationArgs struct {
 	Content   string `json:"content" jsonschema:"回复内容"`
 }
 
+// 本地调试构建可通过 -ldflags 指定独立的 MCP 服务名。
+var mcpServerName = "xiaohongshu-mcp"
+
 // InitMCPServer 初始化 MCP Server
 func InitMCPServer(appServer *AppServer) *mcp.Server {
 	// 创建 MCP Server
 	server := mcp.NewServer(
 		&mcp.Implementation{
-			Name:    "xiaohongshu-mcp",
+			Name:    mcpServerName,
 			Version: "2.0.0",
 		},
 		nil,
@@ -608,7 +611,22 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 		}),
 	)
 
-	logrus.Infof("Registered %d MCP tools", 20)
+	// 工具 21: 关注作者
+	mcp.AddTool(server,
+		&mcp.Tool{
+			Name:        "follow_user",
+			Description: "关注一个小红书作者。参数来源同 user_profile。dry_run=true 仅核对昵称和关注状态，默认实际关注。已关注时跳过，不会取消关注。点击后状态不明时请用 dry_run 查询，不要重复提交。",
+			Annotations: &mcp.ToolAnnotations{
+				Title:           "Follow User",
+				DestructiveHint: boolPtr(true),
+			},
+		},
+		withPanicRecovery("follow_user", func(ctx context.Context, req *mcp.CallToolRequest, args FollowUserRequest) (*mcp.CallToolResult, any, error) {
+			return convertToMCPResult(appServer.handleFollowUser(ctx, args)), nil, nil
+		}),
+	)
+
+	logrus.Infof("Registered %d MCP tools", 21)
 }
 
 // convertToMCPResult 将自定义的 MCPToolResult 转换为官方 SDK 的格式

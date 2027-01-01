@@ -879,3 +879,14 @@ func (s *AppServer) handleLikeNotification(ctx context.Context, commentID string
 
 	return marshalMCPResult(result, "点赞")
 }
+
+func (s *AppServer) handleFollowUser(ctx context.Context, args FollowUserRequest) *MCPToolResult {
+	if err := args.validate(); err != nil {
+		return &MCPToolResult{Content: []MCPContent{{Type: "text", Text: "参数错误: " + err.Error()}}, IsError: true}
+	}
+	result, err := s.xiaohongshuService.FollowUser(ctx, args)
+	if err != nil {
+		return &MCPToolResult{Content: []MCPContent{{Type: "text", Text: "关注用户失败: " + err.Error()}}, IsError: true}
+	}
+	return marshalMCPResult(result, "关注用户")
+}

@@ -1,6 +1,12 @@
 package main
 
-import "github.com/xpzouying/xiaohongshu-mcp/xiaohongshu"
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/xpzouying/xiaohongshu-mcp/xiaohongshu"
+)
 
 // HTTP API 响应类型
 
@@ -102,6 +108,25 @@ type UserProfileRequest struct {
 	UserID    string `json:"user_id" binding:"required"`
 	XsecToken string `json:"xsec_token" binding:"required"`
 	Tab       string `json:"tab,omitempty"`
+}
+
+// FollowUserRequest 关注指定作者，预览时只读主页。
+type FollowUserRequest struct {
+	UserID    string `json:"user_id" binding:"required" jsonschema:"目标作者的用户 ID"`
+	XsecToken string `json:"xsec_token" binding:"required" jsonschema:"与目标作者对应的 xsec_token，来源同 user_profile"`
+	DryRun    bool   `json:"dry_run,omitempty" jsonschema:"true 只检查当前关注状态，默认 false 会执行关注"`
+}
+
+var followUserID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+func (r FollowUserRequest) validate() error {
+	if !followUserID.MatchString(r.UserID) {
+		return fmt.Errorf("无效的 user_id")
+	}
+	if strings.TrimSpace(r.XsecToken) == "" {
+		return fmt.Errorf("缺少 xsec_token")
+	}
+	return nil
 }
 
 // LikeFeedRequest 点赞/取消点赞请求

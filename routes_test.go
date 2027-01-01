@@ -53,11 +53,8 @@ func TestMCPStatelessSinglePost(t *testing.T) {
 	assert.NotEmpty(t, result.Result.Tools, "应返回已注册的工具")
 }
 
-// TestNotificationToolsRegistered 固定通知相关工具已注册到 MCP。
-//
-// 三个工具的注册各是 registerTools 里一段独立代码，漏掉任何一个编译都不会报错，
-// 只有真正调用时才会发现工具不存在。
-func TestNotificationToolsRegistered(t *testing.T) {
+// 每个工具都单独注册，需通过 tools/list 检查是否漏掉。
+func TestInteractionToolsRegistered(t *testing.T) {
 	router := setupRoutes(NewAppServer(NewXiaohongshuService(), ""))
 	server := httptest.NewServer(router)
 	defer server.Close()
@@ -86,7 +83,7 @@ func TestNotificationToolsRegistered(t *testing.T) {
 		names[tool.Name] = true
 	}
 
-	for _, want := range []string{"get_unread_count", "list_notifications", "reply_notification", "like_notification"} {
+	for _, want := range []string{"get_unread_count", "list_notifications", "reply_notification", "like_notification", "follow_user"} {
 		assert.True(t, names[want], "工具 %s 应已注册", want)
 	}
 }
@@ -204,4 +201,23 @@ func TestMCPRejectsNullJSONKey(t *testing.T) {
 	router.ServeHTTP(recorder, request)
 
 	assert.Equal(t, http.StatusBadRequest, recorder.Code, "含 NUL 的 JSON 键应被拒绝")
+}
+
+func TestFollowUserRejectsInvalidRequests(t *testing.T) {
+	router := setupRoutes(NewAppServer(NewXiaohongshuService(), ""))
+	for _, body := range []string{
+		`{"user_id":"author"}`,
+		`{"user_id":"author","xsec_token":"  "}`,
+		`{"user_id":"../other","xsec_token":"fixture"}`,
+		`{"user_id":"author","xsec_token":"fixture","dry_run":"true"}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/user/follow", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		require.Equal(t, http.StatusBadRequest, res.Code)
+		var result ErrorResponse
+		require.NoError(t, json.Unmarshal(res.Body.Bytes(), &result))
+		require.Equal(t, "INVALID_REQUEST", result.Code)
+	}
 }

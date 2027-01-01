@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -20,7 +21,8 @@ import (
 
 // XiaohongshuService 小红书业务服务
 type XiaohongshuService struct {
-	logins loginSessions
+	logins   loginSessions
+	followMu sync.Mutex
 }
 
 // NewXiaohongshuService 创建小红书服务实例
@@ -441,6 +443,22 @@ func (s *XiaohongshuService) GetFeedDetailWithConfig(ctx context.Context, feedID
 	}
 
 	return response, nil
+}
+
+// FollowUser 串行执行关注，避免并发请求同时读到未关注状态。
+func (s *XiaohongshuService) FollowUser(ctx context.Context, req FollowUserRequest) (*xiaohongshu.FollowResult, error) {
+	if !s.followMu.TryLock() {
+		return nil, fmt.Errorf("已有关注操作进行中，请稍后检查关注状态")
+	}
+	defer s.followMu.Unlock()
+
+	var result *xiaohongshu.FollowResult
+	err := withBrowserPage(func(page *rod.Page) error {
+		var err error
+		result, err = xiaohongshu.NewUserProfileAction(page).Follow(ctx, req.UserID, req.XsecToken, req.DryRun)
+		return err
+	})
+	return result, err
 }
 
 // UserProfile 获取用户信息

@@ -59,6 +59,7 @@ Token 缺失或无效时，接口返回 HTTP `401 Unauthorized`。命令行参�
 | GET/POST | `/api/v1/feeds/search` | 搜索 Feeds |
 | POST | `/api/v1/feeds/detail` | 获取 Feed 详情 |
 | POST | `/api/v1/user/profile` | 获取用户主页信息 |
+| POST | `/api/v1/user/follow` | 查询关注状态或关注作者 |
 | GET | `/api/v1/user/me` | 获取当前登录用户信息 |
 | POST | `/api/v1/feeds/comment` | 发表评论 |
 | POST | `/api/v1/feeds/comment/reply` | 回复评论 |
@@ -732,7 +733,38 @@ GET /api/v1/user/me
 **响应字段说明:**
 - 响应结构与"获取用户主页信息"接口相同
 - 此接口无需 `user_id` 和 `xsec_token` 参数，自动获取当前登录用户信息
+
+#### 5.3 关注作者
+
+`POST /api/v1/user/follow` 对应 MCP 工具 `follow_user`。必填的 `user_id` 和 `xsec_token` 与获取用户主页的参数相同。建议先预览，核对作者昵称和关注状态。
+
+```json
+{
+  "user_id": "64f1a2b3c4d5e6f7a8b9c0d1",
+  "xsec_token": "security_token_here",
+  "dry_run": true
+}
 ```
+
+**预览响应示例**
+
+```json
+{
+  "success": true,
+  "data": {
+    "user_id": "64f1a2b3c4d5e6f7a8b9c0d1",
+    "nickname": "示例作者",
+    "following": false,
+    "skipped": true,
+    "dry_run": true
+  },
+  "message": "关注状态已确认"
+}
+```
+
+- `following` 表示页面显示的关注状态。`skipped=true` 表示本次没有点击按钮。
+- **省略 `dry_run` 或传 `false` 会执行关注**。已关注时直接跳过，不提供取消关注操作。
+- 点击后未能确认状态时，先用 `dry_run=true` 重新查询，避免重复点击。
 
 ---
 

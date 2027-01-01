@@ -891,6 +891,7 @@ npx mcporter list xiaohongshu-mcp
 - `favorite_feed` - 收藏/取消收藏（必需：feed_id, xsec_token）
   - `unfavorite`: 是否取消收藏（可选），true 为取消收藏，默认为收藏
 - `user_profile` - 获取用户个人主页信息（必需：user_id, xsec_token）
+- `follow_user` - 关注作者，必填参数同 `user_profile`。传 `dry_run=true` 只核对昵称和关注状态，默认会执行关注，已关注时跳过。
 
 ### 2.4. 使用示例
 
