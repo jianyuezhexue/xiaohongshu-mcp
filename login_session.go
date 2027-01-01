@@ -40,3 +40,30 @@ func (l *loginSessions) finish(seq uint64) {
 		l.cancel = nil
 	}
 }
+
+func (l *loginSessions) active() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cancel != nil
+}
+
+// 取消与扫码成功可能同时发生，旧会话不得覆盖新登录或撤销用户的重置。
+func (l *loginSessions) saveIfCurrent(seq uint64, save func() error) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.seq != seq || l.cancel == nil {
+		return false, nil
+	}
+	return true, save()
+}
+
+func (l *loginSessions) reset() {
+	l.mu.Lock()
+	cancel := l.cancel
+	l.cancel = nil
+	l.seq++
+	l.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}

@@ -45,6 +45,9 @@ func main() {
 
 	// 初始化服务
 	xiaohongshuService := NewXiaohongshuService()
+	if err := xiaohongshuService.configureLoginMonitor(); err != nil {
+		logrus.Fatalf("登录提醒配置错误: %v", err)
+	}
 
 	// 创建并启动应用服务器
 	appServer := NewAppServer(xiaohongshuService, token)

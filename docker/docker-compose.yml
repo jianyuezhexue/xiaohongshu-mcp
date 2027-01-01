@@ -15,5 +15,12 @@ services:
       - HOME=/app/data/home
       - XDG_CONFIG_HOME=/app/data/config
       - AUTH_TOKEN=${AUTH_TOKEN:-}
+      - XHS_LOGIN_EMAIL_TO=${XHS_LOGIN_EMAIL_TO:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+      - XHS_LOGIN_CHECK_INTERVAL=${XHS_LOGIN_CHECK_INTERVAL:-}
     ports:
       - "18060:18060"
