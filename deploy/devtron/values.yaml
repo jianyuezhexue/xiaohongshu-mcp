@@ -1,0 +1,374 @@
+# Devtron 保留原有构建和推送流程，使用根目录 Dockerfile，CD 发布策略选 Recreate。
+# 镜像仓库和标签由 Devtron 流水线注入，避免部署时回退到上游原版程序。
+# 同一命名空间需有 xhs-mcp-auth（键 AUTH_TOKEN）和 xhs-mcp-tls（域名证书）。
+# 登录状态由下方 rawYaml 创建的 PVC 保存，使用集群默认 StorageClass。
+ContainerPort:
+  - envoyPort: 8799
+    idleTimeout: 1800s
+    name: app
+    port: 18060
+    protocol: TCP
+    servicePort: 80
+    supportStreaming: true
+    useHTTP2: false
+EnvVariables:
+  - name: COOKIES_PATH
+    value: /app/data/cookies.json
+EnvVariablesFromSecretKeys:
+  - name: AUTH_TOKEN
+    secretName: xhs-mcp-auth
+    keyName: AUTH_TOKEN
+GracePeriod: 30
+LivenessProbe:
+  Path: /health
+  command: []
+  failureThreshold: 3
+  grpc: {}
+  httpHeaders: []
+  initialDelaySeconds: 0
+  periodSeconds: 15
+  port: 18060
+  scheme: HTTP
+  successThreshold: 1
+  tcp: false
+  timeoutSeconds: 5
+MaxSurge: 0
+MaxUnavailable: 1
+MinReadySeconds: 5
+ReadinessProbe:
+  Path: /health
+  command: []
+  failureThreshold: 3
+  grpc: {}
+  httpHeaders: []
+  initialDelaySeconds: 0
+  periodSeconds: 5
+  port: 18060
+  scheme: HTTP
+  successThreshold: 1
+  tcp: false
+  timeoutSeconds: 5
+Spec:
+  Affinity:
+    Key: kubernetes.io/arch
+    Values: amd64
+StartupProbe:
+  Path: /health
+  command: []
+  failureThreshold: 24
+  grpc: {}
+  httpHeaders: []
+  initialDelaySeconds: 0
+  periodSeconds: 5
+  port: 18060
+  successThreshold: 1
+  tcp: false
+  timeoutSeconds: 5
+affinity:
+  enabled: false
+  values: {}
+ambassadorMapping:
+  ambassadorId: ""
+  cors: {}
+  enabled: false
+  hostname: devtron.example.com
+  labels: {}
+  prefix: /
+  retryPolicy: {}
+  rewrite: ""
+  tls:
+    context: ""
+    create: false
+    hosts: []
+    secretName: ""
+# 保留镜像的 tini 入口。应用在令牌为空时会关闭鉴权，需在启动前检查。
+args:
+  enabled: true
+  value:
+    - /bin/sh
+    - -ec
+    - |
+      : "${AUTH_TOKEN:?AUTH_TOKEN is required}"
+      umask 077
+      mkdir -p "$HOME" "$XDG_CONFIG_HOME"
+      exec /app/app
+autoscaling:
+  MaxReplicas: 2
+  MinReplicas: 1
+  TargetCPUUtilizationPercentage: 90
+  TargetMemoryUtilizationPercentage: 80
+  annotations: {}
+  behavior: {}
+  containerResource:
+    TargetCPUUtilizationPercentage: 90
+    TargetMemoryUtilizationPercentage: 80
+    enabled: false
+  enabled: false
+  extraMetrics: []
+  labels: {}
+command:
+  enabled: false
+  value: []
+  workingDir: {}
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+containerSpec:
+  lifecycle:
+    enabled: false
+    postStart:
+      httpGet:
+        host: example.com
+        path: /example
+        port: 90
+    preStop:
+      exec:
+        command:
+          - sleep
+          - "10"
+containers: []
+dbMigrationConfig:
+  enabled: false
+deploymentType: RECREATE
+deploymentAnnotations: {}
+deploymentLabels: {}
+envoyproxy:
+  configMapName: ""
+  image: quay.io/devtron/envoy:v1.16.0
+  lifecycle: {}
+  resources:
+    limits:
+      cpu: 50m
+      memory: 50Mi
+    requests:
+      cpu: 50m
+      memory: 50Mi
+flaggerCanary:
+  addOtherGateways: []
+  addOtherHosts: []
+  analysis:
+    interval: 15s
+    maxWeight: 50
+    stepWeight: 5
+    threshold: 5
+  annotations: {}
+  appProtocol: http
+  corsPolicy: null
+  createIstioGateway:
+    annotations: {}
+    enabled: false
+    host: null
+    labels: {}
+    tls:
+      enabled: false
+      secretName: null
+  enabled: false
+  gatewayRefs: null
+  headers: null
+  labels: {}
+  loadtest:
+    enabled: true
+    url: http://flagger-loadtester.istio-system/
+  match:
+    - uri:
+        prefix: /
+  portDiscovery: true
+  retries: null
+  rewriteUri: /
+  serviceport: 18060
+  targetPort: 18060
+  thresholds:
+    latency: 500
+    successRate: 90
+  timeout: null
+hostAliases: []
+image:
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+ingress:
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
+    nginx.ingress.kubernetes.io/proxy-next-upstream: "off"
+  className: nginx
+  enabled: true
+  hosts:
+    - host: xhs-mcp.buildingblock.top
+      pathType: Prefix
+      paths:
+        - /mcp
+        - /api/v1
+  labels: {}
+  tls:
+    - secretName: xhs-mcp-tls
+      hosts:
+        - xhs-mcp.buildingblock.top
+ingressInternal:
+  annotations: {}
+  className: ""
+  enabled: false
+  hosts:
+    - host: chart-example1.internal
+      pathType: ImplementationSpecific
+      paths:
+        - /example1
+    - host: chart-example2.internal
+      pathType: ImplementationSpecific
+      paths:
+        - /example2
+        - /example2/healthz
+  tls: []
+initContainers: []
+istio:
+  authorizationPolicy:
+    action: null
+    annotations: {}
+    enabled: false
+    labels: {}
+    provider: {}
+    rules: []
+  destinationRule:
+    annotations: {}
+    enabled: false
+    labels: {}
+    subsets: []
+    trafficPolicy: {}
+  enable: false
+  gateway:
+    annotations: {}
+    enabled: false
+    host: example.com
+    labels: {}
+    tls:
+      enabled: false
+      secretName: example-secret
+  peerAuthentication:
+    annotations: {}
+    enabled: false
+    labels: {}
+    mtls:
+      mode: ""
+    portLevelMtls: {}
+    selector:
+      enabled: false
+  requestAuthentication:
+    annotations: {}
+    enabled: false
+    jwtRules: []
+    labels: {}
+    selector:
+      enabled: false
+  virtualService:
+    annotations: {}
+    enabled: false
+    gateways: []
+    hosts: []
+    http: []
+    labels: {}
+kedaAutoscaling:
+  advanced: {}
+  authenticationRef: {}
+  enabled: false
+  envSourceContainerName: ""
+  maxReplicaCount: 2
+  minReplicaCount: 1
+  triggerAuthentication:
+    enabled: false
+    name: ""
+    spec: {}
+  triggers: []
+networkPolicy:
+  annotations: {}
+  egress: []
+  enabled: false
+  ingress: []
+  labels: {}
+  podSelector:
+    matchExpressions: []
+    matchLabels: {}
+  policyTypes: []
+pauseForSecondsBeforeSwitchActive: 30
+podAnnotations: {}
+podDisruptionBudget: {}
+podLabels: {}
+podExtraSpecs:
+  automountServiceAccountToken: false
+podSecurityContext: {}
+prometheus:
+  release: monitoring
+rawYaml:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: xhs-mcp-data
+      annotations:
+        helm.sh/resource-policy: keep
+        argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    spec:
+      accessModes:
+        - ReadWriteOnce
+      resources:
+        requests:
+          storage: 2Gi
+replicaCount: 1
+resources:
+  limits:
+    cpu: "2"
+    memory: 2Gi
+  requests:
+    cpu: 500m
+    memory: 512Mi
+restartPolicy: Always
+secret:
+  data: {}
+  enabled: false
+server:
+  deployment:
+    image: ""
+    image_tag: ""
+service:
+  enabled: true
+  annotations: {}
+  loadBalancerSourceRanges: []
+  type: ClusterIP
+serviceAccount:
+  annotations: {}
+  create: false
+  name: ""
+servicemonitor:
+  additionalLabels: {}
+tolerations: []
+topologySpreadConstraints: []
+verticalPodScaling:
+  enabled: false
+volumeMounts:
+  - name: data
+    mountPath: /app/data
+  - name: shm
+    mountPath: /dev/shm
+volumes:
+  - name: data
+    persistentVolumeClaim:
+      claimName: xhs-mcp-data
+  - name: shm
+    emptyDir:
+      medium: Memory
+      sizeLimit: 512Mi
+waitForSecondsBeforeScalingDown: 30
+winterSoldier:
+  action: sleep
+  annotation: {}
+  apiVersion: pincher.devtron.ai/v1alpha1
+  enabled: false
+  fieldSelector:
+    - AfterTime(AddTime(ParseTime({{metadata.creationTimestamp}}, '2006-01-02T15:04:05Z'), '5m'), Now())
+  labels: {}
+  targetReplicas: []
+  timeRangesWithZone:
+    timeRanges: []
+    timeZone: Asia/Kolkata
+  type: Deployment

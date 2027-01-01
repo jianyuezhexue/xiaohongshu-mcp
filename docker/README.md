@@ -55,9 +55,13 @@ Windows PowerShell 先执行 `$env:AUTH_TOKEN = 'your-secret-token'`，再运行
 
 支持 HTTP、HTTPS 和 SOCKS5；无需认证时省略 `user:pass@`。
 
-### 自行构建
+### 从源码构建
 
-在项目根目录执行 `docker build -t xiaohongshu-mcp:local .`，再将 Compose 的 `image` 改为 `xiaohongshu-mcp:local`。
+在项目根目录执行 `docker build --platform linux/amd64 -t xiaohongshu-mcp:local .`，再将 Compose 的 `image` 改为 `xiaohongshu-mcp:local`。
+
+Devtron 使用仓库根目录作为构建上下文，读取[根目录 Dockerfile](../Dockerfile)。构建时编译当前源码，用生成的程序覆盖阿里云官方镜像中的 `/app/app`，复用其中的 Chromium、字体和运行库。[部署模板](../deploy/devtron/values.yaml) 的镜像仓库和标签由流水线注入。
+
+升级 `browser/browser_version_linux.txt` 时，同步更新 Dockerfile 中包含对应浏览器的运行镜像版本和摘要。浏览器版本目录缺失时构建会失败。
 
 使用官方固定版本时，将镜像标签 `latest` 换成 `vX.Y.Z`。
 
