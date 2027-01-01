@@ -1,6 +1,6 @@
 # Devtron 保留原有构建和推送流程，使用根目录 Dockerfile，CD 发布策略选 Recreate。
 # 镜像仓库和标签由 Devtron 流水线注入，避免部署时回退到上游原版程序。
-# 同一命名空间需有 xhs-mcp-auth（键 AUTH_TOKEN）和 xhs-mcp-tls（域名证书）。
+# 在 Devtron Secrets 中以环境变量方式注入 AUTH_TOKEN，避免重复引用带应用 ID 后缀的 Secret。
 # 登录状态由下方 rawYaml 创建的 PVC 保存，使用集群默认 StorageClass。
 ContainerPort:
   - envoyPort: 8799
@@ -14,10 +14,7 @@ ContainerPort:
 EnvVariables:
   - name: COOKIES_PATH
     value: /app/data/cookies.json
-EnvVariablesFromSecretKeys:
-  - name: AUTH_TOKEN
-    secretName: xhs-mcp-auth
-    keyName: AUTH_TOKEN
+EnvVariablesFromSecretKeys: []
 GracePeriod: 30
 LivenessProbe:
   Path: /health
@@ -189,12 +186,9 @@ image:
 imagePullSecrets: []
 ingress:
   annotations:
-    nginx.ingress.kubernetes.io/ssl-redirect: "true"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
-    nginx.ingress.kubernetes.io/proxy-next-upstream: "off"
-  className: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.tls: "true"
+  className: traefik
   enabled: true
   hosts:
     - host: xhs-mcp.buildingblock.top
@@ -317,11 +311,11 @@ rawYaml:
 replicaCount: 1
 resources:
   limits:
-    cpu: "2"
-    memory: 2Gi
+    cpu: "1"
+    memory: 1Gi
   requests:
-    cpu: 500m
-    memory: 512Mi
+    cpu: 100m
+    memory: 128Mi
 restartPolicy: Always
 secret:
   data: {}
