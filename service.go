@@ -14,6 +14,7 @@ import (
 	"github.com/xpzouying/xiaohongshu-mcp/browser"
 	"github.com/xpzouying/xiaohongshu-mcp/configs"
 	"github.com/xpzouying/xiaohongshu-mcp/cookies"
+	xhserrors "github.com/xpzouying/xiaohongshu-mcp/errors"
 	"github.com/xpzouying/xiaohongshu-mcp/pkg/downloader"
 	"github.com/xpzouying/xiaohongshu-mcp/pkg/xhsutil"
 	"github.com/xpzouying/xiaohongshu-mcp/xiaohongshu"
@@ -22,6 +23,8 @@ import (
 // XiaohongshuService 小红书业务服务
 type XiaohongshuService struct {
 	logins   loginSessions
+	qrMu     sync.Mutex
+	monitor  *loginMonitor
 	followMu sync.Mutex
 }
 
@@ -103,6 +106,9 @@ type UserProfileResponse struct {
 
 // DeleteCookies 删除 cookies 文件，用于登录重置
 func (s *XiaohongshuService) DeleteCookies(ctx context.Context) error {
+	s.qrMu.Lock()
+	defer s.qrMu.Unlock()
+	s.logins.reset()
 	cookiePath := cookies.GetCookiesFilePath()
 	cookieLoader := cookies.NewLoadCookie(cookiePath)
 	return cookieLoader.DeleteCookies()
@@ -122,6 +128,9 @@ func (s *XiaohongshuService) CheckLoginStatus(ctx context.Context) (*LoginStatus
 		return nil, err
 	}
 
+	if !isLoggedIn {
+		s.observeLoginError(xhserrors.ErrLoginRequired)
+	}
 	response := &LoginStatusResponse{
 		IsLoggedIn: isLoggedIn,
 	}
@@ -141,7 +150,29 @@ func (s *XiaohongshuService) CheckLoginStatus(ctx context.Context) (*LoginStatus
 
 // GetLoginQrcode 获取登录的扫码二维码
 func (s *XiaohongshuService) GetLoginQrcode(ctx context.Context) (*LoginQrcodeResponse, error) {
-	b := newBrowser()
+	return s.getLoginQrcode(ctx, nil)
+}
+
+func (s *XiaohongshuService) getLoginQrcode(ctx context.Context, notify sendLoginCode) (*LoginQrcodeResponse, error) {
+	// 自动检查不能替换用户正在扫描的二维码。
+	if notify != nil {
+		if !s.qrMu.TryLock() {
+			return nil, nil
+		}
+	} else {
+		s.qrMu.Lock()
+	}
+	defer s.qrMu.Unlock()
+	if notify != nil && s.logins.active() {
+		return nil, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.loginWithBrowser(ctx, newBrowser(), notify)
+}
+
+func (s *XiaohongshuService) loginWithBrowser(ctx context.Context, b *headless_browser.Browser, notify sendLoginCode) (*LoginQrcodeResponse, error) {
 	// 建页和取码都可能 panic。只有后台接手扫码后，才由它关闭浏览器。
 	handedOff := false
 	defer func() {
@@ -161,6 +192,13 @@ func (s *XiaohongshuService) GetLoginQrcode(ctx context.Context) (*LoginQrcodeRe
 	timeout := 4 * time.Minute
 
 	if !loggedIn {
+		if notify != nil {
+			deadline := time.Now().Add(timeout)
+			if err := notify(ctx, img, deadline); err != nil {
+				return nil, err
+			}
+			timeout = time.Until(deadline)
+		}
 		s.waitScanInBackground(loginAction, page, b.Close, timeout)
 		handedOff = true
 	}
@@ -189,13 +227,22 @@ func (s *XiaohongshuService) waitScanInBackground(
 	logrus.Infof("等待扫码登录，会话 #%d，超时 %s", seq, timeout)
 
 	go func() {
+		defer func() {
+			if recover() != nil {
+				logrus.Errorf("扫码等待浏览器异常，会话 #%d", seq)
+			}
+		}()
 		defer closeBrowser()
 		defer cancel()
 		defer s.logins.finish(seq)
 
 		if loginAction.WaitForLogin(ctxTimeout) {
-			if err := saveCookies(page); err != nil {
+			saved, err := s.logins.saveIfCurrent(seq, func() error { return saveCookies(page) })
+			if err != nil {
 				logrus.Errorf("扫码成功但保存 cookies 失败，会话 #%d: %v", seq, err)
+				return
+			}
+			if !saved {
 				return
 			}
 			logrus.Infof("扫码登录成功，cookies 已保存，会话 #%d", seq)
@@ -288,10 +335,10 @@ func (s *XiaohongshuService) publishContent(ctx context.Context, content xiaohon
 
 	action, err := xiaohongshu.NewPublishImageAction(page)
 	if err != nil {
-		return err
+		return s.observeLoginError(err)
 	}
 
-	return action.Publish(ctx, content)
+	return s.observeLoginError(action.Publish(ctx, content))
 }
 
 // PublishVideo 发布视频（本地文件）
@@ -368,10 +415,10 @@ func (s *XiaohongshuService) publishVideo(ctx context.Context, content xiaohongs
 
 	action, err := xiaohongshu.NewPublishVideoAction(page)
 	if err != nil {
-		return err
+		return s.observeLoginError(err)
 	}
 
-	return action.PublishVideo(ctx, content)
+	return s.observeLoginError(action.PublishVideo(ctx, content))
 }
 
 // ListFeeds 获取Feeds列表
@@ -407,7 +454,7 @@ func (s *XiaohongshuService) SearchFeeds(ctx context.Context, keyword string, fi
 
 	feeds, err := action.Search(ctx, keyword, filters...)
 	if err != nil {
-		return nil, err
+		return nil, s.observeLoginError(err)
 	}
 
 	response := &FeedsListResponse{
@@ -458,7 +505,7 @@ func (s *XiaohongshuService) FollowUser(ctx context.Context, req FollowUserReque
 		result, err = xiaohongshu.NewUserProfileAction(page).Follow(ctx, req.UserID, req.XsecToken, req.DryRun)
 		return err
 	})
-	return result, err
+	return result, s.observeLoginError(err)
 }
 
 // UserProfile 获取用户信息
@@ -615,7 +662,8 @@ func (s *XiaohongshuService) GetCreatorStats(ctx context.Context, days int) (*xi
 
 	page := b.NewPage()
 
-	return xiaohongshu.NewCreatorStatsAction(page).Overview(ctx, days)
+	result, err := xiaohongshu.NewCreatorStatsAction(page).Overview(ctx, days)
+	return result, s.observeLoginError(err)
 }
 
 // GetNoteStats 获取单篇笔记的数据详情
@@ -625,7 +673,8 @@ func (s *XiaohongshuService) GetNoteStats(ctx context.Context, noteID string) (*
 
 	page := b.NewPage()
 
-	return xiaohongshu.NewCreatorStatsAction(page).Note(ctx, noteID)
+	result, err := xiaohongshu.NewCreatorStatsAction(page).Note(ctx, noteID)
+	return result, s.observeLoginError(err)
 }
 
 // LikeNotification 给通知里的评论点赞或取消点赞

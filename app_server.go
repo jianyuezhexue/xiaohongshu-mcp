@@ -53,10 +53,17 @@ func (s *AppServer) Start(port string) error {
 		}
 	}()
 
+	monitorCtx, stopMonitor := context.WithCancel(context.Background())
+	if monitor := s.xiaohongshuService.monitor; monitor != nil {
+		go monitor.run(monitorCtx)
+	}
+
 	// 等待中断信号
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
+	stopMonitor()
+	s.xiaohongshuService.logins.reset()
 
 	logrus.Infof("正在关闭服务器...")
 
