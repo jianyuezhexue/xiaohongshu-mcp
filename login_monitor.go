@@ -21,6 +21,7 @@ type loginMonitor struct {
 	wake               chan struct{}
 	interval           time.Duration
 	send               sendLoginCode
+	sendVerification   sendLoginCode
 	check              func(context.Context, sendLoginCode) (*LoginQrcodeResponse, error)
 	notified           os.FileInfo
 	sendRedirectNotice func(context.Context) error
@@ -41,7 +42,7 @@ func (s *XiaohongshuService) configureLoginMonitor() error {
 	}
 	s.monitor = &loginMonitor{
 		wake: make(chan struct{}, 1), interval: interval, check: s.getLoginQrcode,
-		send: email.send, sendRedirectNotice: email.sendRedirectNotice,
+		send: email.send, sendVerification: email.sendVerification, sendRedirectNotice: email.sendRedirectNotice,
 	}
 	return nil
 }
@@ -109,27 +110,43 @@ func (m *loginMonitor) inspect(ctx context.Context) (err error) {
 		return err
 	}
 	// 扫码成功会重写会话文件。未重新登录前不重复发信或反复打开登录页。
-	if m.notified != nil && os.SameFile(info, m.notified) && info.ModTime().Equal(m.notified.ModTime()) {
+	if sameSession(info, m.notified) {
 		return nil
 	}
-	raw, err := cookies.NewLoadCookie(path).LoadCookies()
-	if err != nil {
+	ok, err := hasLoginSession(path)
+	if err != nil || !ok {
 		return err
 	}
+	return m.checkSession(ctx, info)
+}
+
+func sameSession(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.ModTime().Equal(b.ModTime()) && a.Size() == b.Size()
+}
+
+func hasLoginSession(path string) (bool, error) {
+	raw, err := cookies.NewLoadCookie(path).LoadCookies()
+	if err != nil {
+		return false, err
+	}
+	return containsWebSession(raw)
+}
+
+func containsWebSession(raw []byte) (bool, error) {
 	var jar []struct{ Name, Value, Domain string }
-	if err = json.Unmarshal(raw, &jar); err != nil {
-		return errors.New("无法读取登录会话")
+	if err := json.Unmarshal(raw, &jar); err != nil {
+		return false, errors.New("无法读取登录会话")
 	}
 	// 首次启动可能只有 seed，用户主动清空会话后也不应收到失效提醒。
 	for _, c := range jar {
 		if c.Name == "web_session" && c.Value != "" {
 			switch c.Domain {
 			case ".xiaohongshu.com", "xiaohongshu.com", "www.xiaohongshu.com":
-				return m.checkSession(ctx, info)
+				return true, nil
 			}
 		}
 	}
-	return nil
+	return false, nil
 }
 
 func (m *loginMonitor) checkSession(ctx context.Context, info os.FileInfo) error {

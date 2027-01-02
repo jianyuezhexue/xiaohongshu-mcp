@@ -40,6 +40,12 @@ func TestLoginEmailRejectsInvalidImage(t *testing.T) {
 
 // 使用本地 TLS 收件端，验证实际发送的 MIME 正文和图片，无需外部邮箱。
 func TestLoginEmailSMTP(t *testing.T) {
+	for _, kind := range []string{"login", "verification"} {
+		t.Run(kind, func(t *testing.T) { testCodeEmail(t, kind) })
+	}
+}
+
+func testCodeEmail(t *testing.T, kind string) {
 	cert := httptest.NewTLSServer(nil)
 	defer cert.Close()
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: cert.TLS.Certificates})
@@ -104,24 +110,38 @@ func TestLoginEmailSMTP(t *testing.T) {
 		}
 	}()
 	src := testLoginImage(t)
-	err = e.send(t.Context(), src, time.Date(2027, 1, 1, 1, 2, 3, 0, time.UTC))
+	send := e.send
+	if kind == "verification" {
+		send = e.sendVerification
+	}
+	err = send(t.Context(), src, time.Date(2027, 1, 1, 1, 2, 3, 0, time.UTC))
 	require.NoError(t, err)
 	data := <-incoming
 	msg, err := mail.ReadMessage(bytes.NewReader(data))
 	require.NoError(t, err)
-	kind, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
 	require.NoError(t, err)
-	require.Equal(t, "multipart/related", kind)
+	require.Equal(t, "multipart/related", mediaType)
 	parts := multipart.NewReader(msg.Body, params["boundary"])
 	html, err := parts.NextPart()
 	require.NoError(t, err)
 	body, err := io.ReadAll(html)
 	require.NoError(t, err)
-	require.Contains(t, string(body), "cid:login.png")
+	require.Contains(t, string(body), "cid:"+kind+".png")
+	subject, err := new(mime.WordDecoder).DecodeHeader(msg.Header.Get("Subject"))
+	require.NoError(t, err)
+	if kind == "verification" {
+		require.Contains(t, subject, "安全验证")
+		require.Contains(t, string(body), "身份验证")
+		require.NotContains(t, string(body), "get_login_qrcode")
+	} else {
+		require.Contains(t, subject, "登录已失效")
+		require.Contains(t, string(body), "get_login_qrcode")
+	}
 	require.Contains(t, string(body), "09:02:03")
 	file, err := parts.NextPart()
 	require.NoError(t, err)
-	require.Equal(t, "<login.png>", file.Header.Get("Content-ID"))
+	require.Equal(t, "<"+kind+".png>", file.Header.Get("Content-ID"))
 	require.Contains(t, file.Header.Get("Content-Disposition"), "inline")
 	img, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, file))
 	require.NoError(t, err)

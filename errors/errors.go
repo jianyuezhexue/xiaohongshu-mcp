@@ -10,7 +10,7 @@ var ErrNoFeedDetail = errors.New("没有捕获到 feed 详情数据")
 // 这类页面上不会出现 __INITIAL_STATE__，若只是等超时，调用方只能看到
 // "context deadline exceeded"，无法判断该做什么。
 var ErrVerificationRequired = errors.New("小红书要求安全验证：当前会话被判定可疑，已重定向到安全验证页。" +
-	"请在同一账号下重试触发验证的操作，并用手机小红书 App 扫码完成身份验证")
+	"请用同一账号的小红书 App 扫码完成身份验证。已配置邮件提醒时请检查管理员邮箱，重试前请先核对原操作结果")
 
 // ErrLoginRequired 未登录或登录态已失效，请求被重定向到登录页。
 var ErrLoginRequired = errors.New("未登录或登录态已失效：请求被重定向到登录页，请重新扫码登录")

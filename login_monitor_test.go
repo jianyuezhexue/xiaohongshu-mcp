@@ -99,6 +99,31 @@ func TestLoginMonitorRespectsPendingScan(t *testing.T) {
 	require.False(t, saved)
 }
 
+func TestVerificationReminderDeduplication(t *testing.T) {
+	s := NewXiaohongshuService()
+	t.Setenv("COOKIES_PATH", filepath.Join(t.TempDir(), "cookies.json"))
+	store := cookies.NewLoadCookie(cookies.GetCookiesFilePath())
+	require.NoError(t, store.SaveCookies([]byte(`[{"name":"web_session","domain":".xiaohongshu.com","value":"old"}]`)))
+	require.Nil(t, s.sessionInfo())
+	s.monitor = &loginMonitor{sendVerification: func(context.Context, string, time.Time) error { t.Fatal("旧会话不得发信"); return nil }}
+	info := s.sessionInfo()
+	require.NotNil(t, info)
+	seq, ok := s.logins.tryStart(func() {}, info)
+	require.True(t, ok)
+	s.logins.markVerificationSent(seq, info)
+	s.logins.finish(seq)
+	_, ok = s.logins.tryStart(func() {}, s.sessionInfo())
+	require.False(t, ok, "定时检查不能重复发码")
+	seq, ok = s.logins.tryStart(func() {}, nil)
+	require.True(t, ok, "上一次等待结束后实际请求可以触发新码")
+	s.logins.finish(seq)
+	require.NoError(t, store.SaveCookies([]byte(`[{"name":"web_session","domain":".xiaohongshu.com","value":"another"}]`)))
+	require.False(t, s.startVerification(nil, func() {}, info, false))
+	_, ok = s.logins.tryStart(func() {}, s.sessionInfo())
+	require.True(t, ok, "新会话独立提醒")
+	s.logins.reset()
+}
+
 func TestConfigureLoginMonitor(t *testing.T) {
 	s := NewXiaohongshuService()
 	t.Setenv("XHS_LOGIN_EMAIL_TO", "")

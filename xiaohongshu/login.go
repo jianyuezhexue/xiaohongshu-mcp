@@ -29,6 +29,9 @@ func (a *LoginAction) CheckLoginStatus(ctx context.Context) (bool, error) {
 
 	time.Sleep(1 * time.Second)
 
+	if CheckPageBlocked(pp) == xhserrors.ErrVerificationRequired {
+		return false, xhserrors.ErrVerificationRequired
+	}
 	exists, _, err := pp.Has(`.main-container .user .link-wrapper .channel`)
 	if err != nil {
 		return false, errors.Wrap(err, "check login status failed")

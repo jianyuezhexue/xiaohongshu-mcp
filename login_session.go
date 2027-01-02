@@ -1,6 +1,9 @@
 package main
 
-import "sync"
+import (
+	"os"
+	"sync"
+)
 
 // loginSessions 管理「已发出二维码、还在等扫码」的登录会话。
 //
@@ -8,9 +11,30 @@ import "sync"
 // 但没有任何东西拦着重复调用，于是每调一次就多一个浏览器活到超时为止。
 // 这里的约束是：同一时刻只保留一个待扫码会话，开新的就把旧的关掉。
 type loginSessions struct {
-	mu     sync.Mutex
-	seq    uint64
-	cancel func()
+	mu                   sync.Mutex
+	seq                  uint64
+	cancel               func()
+	verificationNotified os.FileInfo
+}
+
+// 自动提醒不得抢占用户正在扫描的会话。同一份 Cookie 只由定时检查提醒一次。
+func (l *loginSessions) tryStart(cancel func(), periodicVerification os.FileInfo) (uint64, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.cancel != nil || sameSession(periodicVerification, l.verificationNotified) {
+		return 0, false
+	}
+	l.seq++
+	l.cancel = cancel
+	return l.seq, true
+}
+
+func (l *loginSessions) markVerificationSent(seq uint64, info os.FileInfo) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.seq == seq {
+		l.verificationNotified = info
+	}
 }
 
 // start 结束上一个待扫码会话（如果有），登记新的，返回本次会话的序号。
@@ -61,6 +85,7 @@ func (l *loginSessions) reset() {
 	l.mu.Lock()
 	cancel := l.cancel
 	l.cancel = nil
+	l.verificationNotified = nil
 	l.seq++
 	l.mu.Unlock()
 	if cancel != nil {
